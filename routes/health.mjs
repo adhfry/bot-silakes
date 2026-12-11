@@ -1,4 +1,5 @@
 // routes/health.mjs
+import { waStatus } from "../lib/whatsapp/client.mjs";
 export const descriptors = [
   {
     method: "get",
@@ -6,7 +7,7 @@ export const descriptors = [
     auth: false,
     description: "Health check",
     handler: (req, res) => {
-      res.json({ status: "OK", timestamp: Date.now() });
+      res.json({ status: "OK", timestamp: Date.now(), wa: waStatus() });
     },
   },
 ];
