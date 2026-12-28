@@ -4,6 +4,7 @@ import pkg from "whatsapp-web.js";
 import { sendChatWA, sendChatWAMedia, sendGroupChatWA, sendGroupChatWAMedia } from "../lib/whatsapp/sender.mjs";
 import { revokeMessages } from "../lib/whatsapp/revoke.mjs";
 import { sweepJaspel } from "../lib/whatsapp/jaspelPrivacy.mjs";
+import { enqueueNotification } from "../lib/queue/index.mjs";
 
 const { MessageMedia } = pkg;
 
@@ -20,6 +21,8 @@ export const descriptors = [
     handler: async (req, res) => {
       const { to, lane, media_url: mediaUrl, media_filename: mediaFilename, text_after: textAfter } = req.body || {};
       const message = req.body?.message || "";
+      // report 'hasil' + ref: kirim hasil lab per worksheet, berhasil/gagal dilaporkan balik ke SiLAKES.
+      const report = req.body?.report === "hasil" && req.body?.ref ? { ref: String(req.body.ref), report: "hasil" } : {};
       // Pesan boleh kosong bila ada lampiran (kirim berkas saja).
       if (!to || (!message && !mediaUrl)) {
         return apiRes(res, { status: "error", message: "Missing 'to' or 'message'", statusCode: 400 });
@@ -29,14 +32,14 @@ export const descriptors = [
         try {
           const media = await MessageMedia.fromUrl(mediaUrl, { unsafeMime: true, filename: mediaFilename });
           if (mediaFilename) media.filename = mediaFilename;
-          result = await sendChatWAMedia(to, message, media, { lane, link: mediaUrl, textAfter: textAfter === true });
+          result = await sendChatWAMedia(to, message, media, { lane, link: mediaUrl, textAfter: textAfter === true, ...report });
         } catch (error) {
           // Lampiran gagal diunduh: teks + tautan tetap sampai.
           console.error("❌ Gagal mengunduh lampiran, kirim teks + tautan:", error.message);
-          result = await sendChatWA(to, withLink(message, mediaUrl), { lane });
+          result = await sendChatWA(to, withLink(message, mediaUrl), { lane, ...report });
         }
       }
-      result = result || (await sendChatWA(to, message, { lane }));
+      result = result || (await sendChatWA(to, message, { lane, ...report }));
       if (!result) {
         return apiRes(res, { status: "error", message: "Gagal mengirim pesan ke nomor tujuan", statusCode: 500 });
       }
@@ -45,6 +48,31 @@ export const descriptors = [
         message: "Pesan berhasil dimasukkan ke antrean pengiriman",
         statusCode: 200,
       });
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/api/wa/send-hasil-confirm",
+    description: "Kirim hasil per worksheet, tahap konfirmasi: teks + polling Ya/Tidak; terkirim/gagal dilaporkan ke SiLAKES",
+    handler: async (req, res) => {
+      const { to, message, poll, ref } = req.body || {};
+      const options = Array.isArray(poll?.options) ? poll.options.map(String).slice(0, 12) : [];
+      if (!to || !message || !ref || !poll?.question || options.length < 2) {
+        return apiRes(res, { status: "error", message: "Missing 'to', 'message', 'poll' atau 'ref'", statusCode: 400 });
+      }
+      const queued = await enqueueNotification({
+        kind: "hasil-confirm",
+        to: String(to).replace(/\D+/g, ""),
+        message,
+        poll: { question: String(poll.question).slice(0, 255), options },
+        ref: String(ref),
+        report: "hasil",
+        lane: "bulk",
+      });
+      if (!queued) {
+        return apiRes(res, { status: "error", message: "Gagal memasukkan pesan ke antrean", statusCode: 500 });
+      }
+      return apiRes(res, { status: "success", message: "Pertanyaan konfirmasi masuk antrean pengiriman", statusCode: 200 });
     },
   },
   {
