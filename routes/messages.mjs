@@ -53,18 +53,18 @@ export const descriptors = [
   {
     method: "post",
     path: "/v1/api/wa/send-hasil-confirm",
-    description: "Kirim hasil per worksheet, tahap konfirmasi: teks + polling Ya/Tidak; terkirim/gagal dilaporkan ke SiLAKES",
+    description: "Kirim hasil per worksheet, tahap konfirmasi: teks (dijawab YA/TIDAK; polling opsional); terkirim/gagal dilaporkan ke SiLAKES",
     handler: async (req, res) => {
       const { to, message, poll, ref } = req.body || {};
       const options = Array.isArray(poll?.options) ? poll.options.map(String).slice(0, 12) : [];
-      if (!to || !message || !ref || !poll?.question || options.length < 2) {
-        return apiRes(res, { status: "error", message: "Missing 'to', 'message', 'poll' atau 'ref'", statusCode: 400 });
+      if (!to || !message || !ref) {
+        return apiRes(res, { status: "error", message: "Missing 'to', 'message' atau 'ref'", statusCode: 400 });
       }
       const queued = await enqueueNotification({
         kind: "hasil-confirm",
         to: String(to).replace(/\D+/g, ""),
         message,
-        poll: { question: String(poll.question).slice(0, 255), options },
+        poll: poll?.question && options.length >= 2 ? { question: String(poll.question).slice(0, 255), options } : null,
         ref: String(ref),
         report: "hasil",
         lane: "bulk",
